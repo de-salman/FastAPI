@@ -56,7 +56,7 @@ async def upload_file(
 
         if upload_result.response_metadata.http_status_code == 200:        
             post = Post(
-                user_id=user.id,
+                user_id=str(user.id),
                 caption=caption,
                 url=upload_result.url,
                 file_type="video" if file.content_type.startswith("video/") else "image",
@@ -78,21 +78,31 @@ async def get_feed(
     session: AsyncSession = Depends(get_async_session),
     user: User = Depends(current_active_user),
 ):
-    result = await session.execute(select(Post).order_by(Post.created_at.desc()))
-    posts = [row[0] for row in result.all()]
+    posts_result = await session.execute(
+        select(Post).order_by(Post.created_at.desc())
+    )
+    users_result = await session.execute(select(User))
+
+    posts = [row[0] for row in posts_result.all()]
+    users = [row[0] for row in users_result.all()]
+
+    # Build user lookup dict
+    user_dict = {str(u.id): u.email for u in users}
+
     post_data = []
     for post in posts:
         post_data.append({
-            "id": str(post.id),
-            "user_id": str(post.user_id),
+            "id": post.id,
+            "user_id": post.user_id,
             "caption": post.caption,
             "url": post.url,
             "file_type": post.file_type,
             "file_name": post.file_name,
             "created_at": post.created_at,
-            "is_owner": post.user_id == user.id,
-            "email": post.user.email,
+            "is_owner": post.user_id == str(user.id),
+            "email": user_dict.get(post.user_id, "Unknown Person"),
         })
+
     return {"posts": post_data}
 
 
@@ -108,7 +118,7 @@ async def delete_post(post_id: str, session: AsyncSession = Depends(get_async_se
         if not post:
             raise HTTPException(status_code=404, detail="Post not found")
 
-        if post.user_id != user.id:
+        if post.user_id != str(user.id):
             raise HTTPException(status_code=403, detail="You are not allowed to delete this post")
 
         await session.delete(post)
